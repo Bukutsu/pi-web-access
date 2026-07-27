@@ -185,9 +185,13 @@ function discoverLinuxBrowserConfigs(home: string): BrowserConfig[] {
 			if (!entry.isDirectory()) continue;
 			const baseDir = join(configRoot, entry.name);
 			if (knownPaths.has(baseDir) || !existsSync(join(baseDir, "Local State"))) continue;
-			const hasCookieProfile = readdirSync(baseDir, { withFileTypes: true })
-				.some(profile => profile.isDirectory() && existsSync(join(baseDir, profile.name, "Cookies")));
-			if (hasCookieProfile) discovered.push({ name: entry.name, baseDir, secretToolApp: "chromium" });
+			try {
+				const hasCookieProfile = readdirSync(baseDir, { withFileTypes: true })
+					.some(profile => profile.isDirectory() && existsSync(join(baseDir, profile.name, "Cookies")));
+				if (hasCookieProfile) discovered.push({ name: entry.name, baseDir, secretToolApp: "chromium" });
+			} catch {
+				// One unreadable application directory must not stop browser discovery.
+			}
 		}
 	} catch {
 	}

@@ -107,17 +107,25 @@ test("auto-discovery finds an unknown Chromium browser on Linux", (t) => {
 	if (process.platform !== "linux") return t.skip("Linux-only browser discovery");
 	skipWithoutPython(t);
 	const home = mkdtempSync(join(tmpdir(), "pi-cookie-browser-"));
+	const fixtureHome = join(home, "custom-xdg-home");
 	const bin = mkdtempSync(join(tmpdir(), "pi-cookie-bin-"));
-	createFixture(home, "Default", [
+	createFixture(fixtureHome, "Default", [
 		["__Secure-1PSID", "one", ".google.com", null, 1],
 		["__Secure-1PSIDTS", "two", ".google.com", null, 2],
 	], "some-chromium-browser");
+	const blockedDir = join(fixtureHome, ".config", "blocked-browser");
+	mkdirSync(blockedDir);
+	writeFileSync(join(blockedDir, "Local State"), "{}");
+	chmodSync(blockedDir, 0o000);
 	const argsPath = join(home, "secret-tool-args");
 	writeFileSync(join(bin, "secret-tool"), `#!/bin/sh\nprintf '%s' "$*" > "$ARGS_PATH"\nprintf peanuts\n`);
 	chmodSync(join(bin, "secret-tool"), 0o755);
-	const result = runCookies(home, makeEnvironment(home, bin, { ARGS_PATH: argsPath }));
+	const env = makeEnvironment(home, bin, { ARGS_PATH: argsPath });
+	env.XDG_CONFIG_HOME = join(fixtureHome, ".config");
+	const result = runCookies(home, env);
 	assert.deepEqual(result.result.cookies, { "__Secure-1PSIDTS": "two", "__Secure-1PSID": "one" });
 	assert.equal(readFileSync(argsPath, "utf8"), "lookup application chromium");
+	chmodSync(blockedDir, 0o700);
 	rmSync(home, { recursive: true, force: true });
 	rmSync(bin, { recursive: true, force: true });
 });
