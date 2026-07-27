@@ -37,6 +37,7 @@ const MACOS_BROWSER_CONFIGS: BrowserConfig[] = [
 ];
 
 const LINUX_BROWSER_CONFIGS: BrowserConfig[] = [
+	{ name: "Helium", baseDir: ".config/net.imput.helium", secretToolApp: "chromium" },
 	{ name: "Chromium", baseDir: ".config/chromium", secretToolApp: "chromium" },
 	{ name: "Chrome", baseDir: ".config/google-chrome", secretToolApp: "chrome" },
 ];

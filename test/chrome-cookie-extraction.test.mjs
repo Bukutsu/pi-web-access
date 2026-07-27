@@ -8,11 +8,11 @@ import { test } from "node:test";
 const moduleUrl = new URL("../chrome-cookies.ts", import.meta.url).href;
 const python = process.platform === "win32" ? null : "python3";
 
-function createFixture(home, profile, rows = []) {
+function createFixture(home, profile, rows = [], linuxBase = "google-chrome") {
 	if (!python) return;
 	const base = process.platform === "darwin"
 		? join(home, "Library", "Application Support", "Google", "Chrome")
-		: join(home, ".config", "google-chrome");
+		: join(home, ".config", linuxBase);
 	const dbPath = join(base, profile, "Cookies");
 	mkdirSync(join(base, profile), { recursive: true });
 	execFileSync(python, ["-c", `
@@ -82,6 +82,25 @@ test("cookie extraction remains opt-in even when a browser database exists", (t)
 	const result = runCookies(home, env);
 	assert.equal(result.result, null);
 	assert.match(result.diagnostic, /disabled/);
+	rmSync(home, { recursive: true, force: true });
+	rmSync(bin, { recursive: true, force: true });
+});
+
+test("auto-discovery finds Helium on Linux", (t) => {
+	if (process.platform !== "linux") return t.skip("Linux-only browser path");
+	skipWithoutPython(t);
+	const home = mkdtempSync(join(tmpdir(), "pi-cookie-helium-"));
+	const bin = mkdtempSync(join(tmpdir(), "pi-cookie-bin-"));
+	createFixture(home, "Default", [
+		["__Secure-1PSID", "one", ".google.com", null, 1],
+		["__Secure-1PSIDTS", "two", ".google.com", null, 2],
+	], "net.imput.helium");
+	const argsPath = join(home, "secret-tool-args");
+	writeFileSync(join(bin, "secret-tool"), `#!/bin/sh\nprintf '%s' "$*" > "$ARGS_PATH"\nprintf peanuts\n`);
+	chmodSync(join(bin, "secret-tool"), 0o755);
+	const result = runCookies(home, makeEnvironment(home, bin, { ARGS_PATH: argsPath }));
+	assert.deepEqual(result.result.cookies, { "__Secure-1PSIDTS": "two", "__Secure-1PSID": "one" });
+	assert.equal(readFileSync(argsPath, "utf8"), "lookup application chromium");
 	rmSync(home, { recursive: true, force: true });
 	rmSync(bin, { recursive: true, force: true });
 });
