@@ -60,7 +60,8 @@ export async function getGoogleCookies(
 	}
 
 	const currentPlatform = platform();
-	const configs = currentPlatform === "darwin" ? MACOS_BROWSER_CONFIGS : currentPlatform === "linux" ? LINUX_BROWSER_CONFIGS : [];
+	const home = homedir();
+	const configs = currentPlatform === "darwin" ? MACOS_BROWSER_CONFIGS : currentPlatform === "linux" ? discoverLinuxBrowserConfigs(home) : [];
 	if (configs.length === 0) {
 		lastCookieDiagnostic = "Chromium cookie extraction is unsupported on this platform.";
 		return null;
@@ -75,7 +76,6 @@ export async function getGoogleCookies(
 	}
 	const requiredCookies = normalizeCookieNames(options?.requiredCookies);
 	const hosts = GOOGLE_ORIGINS.map((origin) => new URL(origin).hostname);
-	const home = homedir();
 	let sawCookieDatabase = false;
 	let sawRequiredCookies = false;
 	let sawBackendFailure: SqliteFailure | undefined;
@@ -172,8 +172,30 @@ function normalizeProfileName(value: string | undefined): string | undefined {
 	return normalized;
 }
 
+function browserBasePath(home: string, config: BrowserConfig): string {
+	return isAbsolute(config.baseDir) ? config.baseDir : join(home, config.baseDir);
+}
+
+function discoverLinuxBrowserConfigs(home: string): BrowserConfig[] {
+	const configRoot = process.env.XDG_CONFIG_HOME || join(home, ".config");
+	const knownPaths = new Set(LINUX_BROWSER_CONFIGS.map(config => browserBasePath(home, config)));
+	const discovered: BrowserConfig[] = [];
+	try {
+		for (const entry of readdirSync(configRoot, { withFileTypes: true })) {
+			if (!entry.isDirectory()) continue;
+			const baseDir = join(configRoot, entry.name);
+			if (knownPaths.has(baseDir) || !existsSync(join(baseDir, "Local State"))) continue;
+			const hasCookieProfile = readdirSync(baseDir, { withFileTypes: true })
+				.some(profile => profile.isDirectory() && existsSync(join(baseDir, profile.name, "Cookies")));
+			if (hasCookieProfile) discovered.push({ name: entry.name, baseDir, secretToolApp: "chromium" });
+		}
+	} catch {
+	}
+	return [...LINUX_BROWSER_CONFIGS, ...discovered.sort((a, b) => a.name.localeCompare(b.name))];
+}
+
 function resolveProfilePath(home: string, config: BrowserConfig, profile: string): string | "outside-root" | null {
-	const basePath = join(home, config.baseDir);
+	const basePath = browserBasePath(home, config);
 	const profilePath = join(basePath, profile);
 	const cookiesPath = join(profilePath, "Cookies");
 	if (!existsSync(cookiesPath)) return null;
@@ -194,7 +216,7 @@ function normalizeCookieNames(names: string[] | undefined): string[] | undefined
 }
 
 function listBrowserProfiles(home: string, config: BrowserConfig): string[] {
-	const basePath = join(home, config.baseDir);
+	const basePath = browserBasePath(home, config);
 	if (!existsSync(basePath)) return ["Default"];
 	const profiles = new Set<string>();
 	try {
